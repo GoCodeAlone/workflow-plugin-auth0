@@ -35,7 +35,6 @@ jobs:
       GOSUMDB: sum.golang.org
       GOVCS: '*:off'
       WFCTL_SHA256: a0cb54574ef42b6beed88f2b70fb9cb01bd29f8579b0bb6e44b49d626051b8a4
-      WFCTL_BIN: ${{ runner.temp }}/auth0-wfctl-${{ github.run_id }}-${{ github.run_attempt }}/wfctl
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -85,6 +84,7 @@ jobs:
       - name: Validate plugin contract for publish (pre-build)
         run: |
           set -euo pipefail
+          WFCTL_BIN="$RUNNER_TEMP/auth0-wfctl-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/wfctl"
           [[ -f "$WFCTL_BIN" && ! -L "$WFCTL_BIN" && -x "$WFCTL_BIN" ]]
           test "$(realpath -- "$WFCTL_BIN")" = "$WFCTL_BIN"
           printf '%s  %s\n' "$WFCTL_SHA256" "$WFCTL_BIN" | sha256sum --check --strict
@@ -100,6 +100,7 @@ jobs:
       - name: Verify required native capability and complete packaged archives
         run: |
           set -euo pipefail
+          WFCTL_BIN="$RUNNER_TEMP/auth0-wfctl-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/wfctl"
           umask 077
           id=workflow-plugin-auth0
           version=${GITHUB_REF_NAME#v}
