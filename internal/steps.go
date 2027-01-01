@@ -103,10 +103,15 @@ func auth0UserCreate(ctx context.Context, client *mgmt.Management, values map[st
 	if user.Email == nil && user.PhoneNumber == nil && user.Username == nil {
 		return nil, fmt.Errorf("email, phone_number, or username is required")
 	}
-	if err := client.User.Create(ctx, user); err != nil {
+	reply, err := createObserved(ctx, client, "users", user)
+	if err != nil {
 		return nil, err
 	}
-	return encodeValue(user)
+	output, err := observedUser(reply)
+	if err != nil {
+		return nil, fmt.Errorf("auth0 user create outcome unknown: response identity absent")
+	}
+	return encodeValue(output)
 }
 
 func auth0UserGet(ctx context.Context, client *mgmt.Management, values map[string]any) (map[string]any, error) {
@@ -118,7 +123,11 @@ func auth0UserGet(ctx context.Context, client *mgmt.Management, values map[strin
 	if err != nil {
 		return nil, err
 	}
-	return encodeValue(user)
+	output, err := observedUser(user)
+	if err != nil {
+		return nil, err
+	}
+	return encodeValue(output)
 }
 
 func auth0UserList(ctx context.Context, client *mgmt.Management, values map[string]any) (map[string]any, error) {
@@ -126,7 +135,11 @@ func auth0UserList(ctx context.Context, client *mgmt.Management, values map[stri
 	if err != nil {
 		return nil, err
 	}
-	return encodeList("users", users)
+	output, err := observedUsers(users)
+	if err != nil {
+		return nil, err
+	}
+	return encodeList("users", output)
 }
 
 func auth0UserUpdate(ctx context.Context, client *mgmt.Management, values map[string]any) (map[string]any, error) {
@@ -212,10 +225,15 @@ func auth0ClientCreate(ctx context.Context, client *mgmt.Management, values map[
 	if auth0Client.Name == nil || *auth0Client.Name == "" {
 		return nil, fmt.Errorf("name is required")
 	}
-	if err := client.Client.Create(ctx, auth0Client); err != nil {
+	reply, err := createObserved(ctx, client, "clients", auth0Client)
+	if err != nil {
 		return nil, err
 	}
-	return encodeValue(auth0Client)
+	output, err := observedClient(reply)
+	if err != nil {
+		return nil, fmt.Errorf("auth0 client create outcome unknown: response identity absent")
+	}
+	return encodeValue(output)
 }
 
 func auth0ClientGet(ctx context.Context, client *mgmt.Management, values map[string]any) (map[string]any, error) {
@@ -227,7 +245,11 @@ func auth0ClientGet(ctx context.Context, client *mgmt.Management, values map[str
 	if err != nil {
 		return nil, err
 	}
-	return encodeValue(auth0Client)
+	output, err := observedClient(auth0Client)
+	if err != nil {
+		return nil, err
+	}
+	return encodeValue(output)
 }
 
 func auth0ClientList(ctx context.Context, client *mgmt.Management, values map[string]any) (map[string]any, error) {
@@ -235,7 +257,11 @@ func auth0ClientList(ctx context.Context, client *mgmt.Management, values map[st
 	if err != nil {
 		return nil, err
 	}
-	return encodeList("clients", clients)
+	output, err := observedClients(clients)
+	if err != nil {
+		return nil, err
+	}
+	return encodeList("clients", output)
 }
 
 func auth0ClientUpdate(ctx context.Context, client *mgmt.Management, values map[string]any) (map[string]any, error) {
