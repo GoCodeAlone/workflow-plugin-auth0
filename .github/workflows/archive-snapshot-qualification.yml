@@ -56,7 +56,9 @@ jobs:
           umask 022
           [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ && "$EXPECTED_BASE" == a756fee48ba1db4af1bbab66aa68efc0eb429e98 ]]
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $EXPECTED_BASE"
+          prior=9fed9c0c0753f827aec7f91250fbac613feb29f6
+          test "$(git rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $prior"
+          test "$(git rev-list --parents -n 1 "$prior")" = "$prior $EXPECTED_BASE"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = f7e8671b8f76ae5790517ef0758391dc0187f4c7
           test "$(git diff --name-status "$EXPECTED_BASE" HEAD)" = $'A\t.github/workflows/archive-snapshot-qualification.yml'
           test "$(git rev-parse --is-shallow-repository)" = false
@@ -156,6 +158,9 @@ jobs:
           go clean -modcache
           go clean -cache
           storage 2097152
+          stage=required_files
+          trap 'rc=$?; printf "snapshot verification refused: %s (line %s)\n" "$stage" "$LINENO" >&2; exit "$rc"' ERR
+          set -E
           id=workflow-plugin-auth0
           owned_file() {
             local file=$1 cap=$2 bytes
@@ -167,6 +172,7 @@ jobs:
           for file in plugin.json plugin.contracts.json LICENSE dist/metadata.json dist/artifacts.json dist/checksums.txt; do
             owned_file "$file" 1048576
           done
+          stage=metadata_identity
           version=$(jq -er '.version' dist/metadata.json)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT-[0-9a-f]{7,40}$ ]]
           test "${version##*-}" = "$(git rev-parse --short HEAD)"
@@ -174,6 +180,7 @@ jobs:
             .project_name == $id and .commit == $sha and .version == $version and
             .runtime.goos == "linux" and .runtime.goarch == "amd64"
           ' dist/metadata.json >/dev/null
+          stage=source_stamp
           stamped=$(git show "$EXPECTED_BASE:plugin.json" | sed -e "s/\"version\": \".*\"/\"version\": \"$version\"/" -e "s#/releases/download/v[^/]*/#/releases/download/v$version/#g" | sha256sum)
           actual=$(sha256sum plugin.json)
           test "${stamped%% *}" = "${actual%% *}"
@@ -186,6 +193,7 @@ jobs:
           # Inventory is independently closed against the signed config, not
           # against tar member names. The expected targets and flat member
           # names/modes are declared; bytes are held local producer output.
+          stage=binary_inventory
           rows=$(jq -er --arg id "$id" '
             if type != "array" then error("expected artifact inventory array") else . end |
             [.[] | select(.type == "Binary")] as $bins |
@@ -208,6 +216,7 @@ jobs:
           : > "$owned/plan/metadata.ndjson"
           : > "$owned/plan/names"
           native=
+          stage=archive_inventory
           for row in "${binaries[@]}"; do
             IFS=$'\t' read -r binary os arch name <<< "$row"
             archive_name="${id}-${os}-${arch}.tar.gz"
@@ -233,9 +242,11 @@ jobs:
               ]}
             ' >> "$owned/plan/archives.ndjson"
           done
+          stage=checksum_inventory
           jq -e '[.[] | select(.type == "Archive")] | length == 4' dist/artifacts.json >/dev/null
           test "$(awk 'NF==2 {print $2}' dist/checksums.txt | LC_ALL=C sort)" = "$(LC_ALL=C sort "$owned/plan/names")"
-          test "$(wc -l < dist/checksums.txt)" = 6
+          test "$(wc -l < dist/checksums.txt)" = 4
+          stage=archive_plan
           for file in dist/metadata.json dist/artifacts.json; do
             sum=$(sha256sum "$file")
             jq -cn --arg path "$file" --argjson bytes "$(wc -c < "$file")" --arg digest "sha256:${sum%% *}" \
@@ -250,6 +261,7 @@ jobs:
           # shaped; use only the documented CI sentinel in a separate copy,
           # and independently require the exact actual runtime version from
           # the verifier's success line. The archive source stays stamped.
+          stage=native_capability
           capability_dir="$owned/capability-manifest"
           mkdir "$capability_dir"
           jq '.version = "0.0.0"' plugin.json > "$capability_dir/plugin.json"
@@ -266,11 +278,13 @@ jobs:
           actual=$(sha256sum plugin.json)
           test "${stamped%% *}" = "${actual%% *}"
           verify_tool "$tools/wfctl" "$wfctl_sha"
+          stage=archive_proof
           timeout --kill-after=5s 130s "$tools/wfctl" plugin verify-release-archives --plan archive-plan.json . > "$owned/plan/report.json"
           verify_tool "$tools/wfctl" "$wfctl_sha"
           jq -e '. == {schema:"workflow.release-archive-proof.v1",archives:4,members:16,metadata:2}' "$owned/plan/report.json"
           # Negative controls use the same actual archives; no fabricated
           # payloads. A last-target mismatch must not emit a proof.
+          stage=negative_controls
           expect_refusal() {
             local rc=0
             verify_tool "$tools/wfctl" "$wfctl_sha"
