@@ -2,6 +2,7 @@ package internal
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,17 @@ func TestReleaseWorkflowCustody(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(workflow)
+	// GitHub evaluates job-level env before a runner exists. The runner
+	// context is allowed in step with/env, but must not leak into job env.
+	jobEnv := strings.Index(text, "\n    env:\n")
+	jobSteps := strings.Index(text, "\n    steps:\n")
+	if jobEnv < 0 || jobSteps <= jobEnv ||
+		regexp.MustCompile(`(?i)\$\{\{\s*runner(?:\.|\[)`).MatchString(text[jobEnv:jobSteps]) {
+		t.Error("job environment must not depend on runner context")
+	}
+	if strings.Count(text, `WFCTL_BIN="$RUNNER_TEMP/auth0-wfctl-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/wfctl"`) != 2 {
+		t.Error("each verifier step must derive the exact installed path at runtime")
+	}
 	for _, required := range []string{
 		"GoCodeAlone/setup-wfctl@4e13a33aa45854f7f457847b02c6ee86e1e51ea0",
 		"version: v0.104.0",
